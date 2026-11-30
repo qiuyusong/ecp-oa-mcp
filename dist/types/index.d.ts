@@ -27,11 +27,57 @@ export interface TimeReportDetailItem {
 export interface SubmitTimesheetInput {
     date: string;
     entries: Array<{
-        taskId: string;
+        taskId?: string;
         hours: number;
         description: string;
         activityType?: string;
         activityDetail?: string;
+    }>;
+}
+export interface AutoFillTimesheetInput {
+    date?: string;
+    targetHours?: number;
+    activityType?: string;
+    leaveHours?: number;
+    leaveDetail?: string;
+    borrowNearbyCommits?: boolean;
+    repos?: Array<{
+        name: string;
+        path: string;
+    }>;
+}
+export interface LeaveDaySpec {
+    date: string;
+    hours: number;
+    detail?: string;
+}
+export interface BatchFillMonthlyTimesheetInput {
+    month?: string;
+    upToDate?: string;
+    targetDailyHours?: number;
+    activityType?: string;
+    leaveDays?: LeaveDaySpec[];
+    overwrite?: boolean;
+    borrowNearbyCommits?: boolean;
+    repos?: Array<{
+        name: string;
+        path: string;
+    }>;
+}
+export interface BatchFillMonthlyTimesheetResult {
+    month: string;
+    totalWorkdays: number;
+    submittedDays: number;
+    skippedDays: number;
+    totalHours: number;
+    leaveDaysCount: number;
+    details: Array<{
+        date: string;
+        status: 'SUBMITTED' | 'SKIPPED' | 'ERROR';
+        hours: number;
+        description: string;
+        source: 'direct' | 'nearby' | 'fuzzy' | 'leave' | 'already_filled';
+        error?: string;
     }>;
 }
 export interface TeamMemberTimesheetSummary {

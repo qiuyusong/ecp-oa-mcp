@@ -1,4 +1,4 @@
-import { TimeReportDashboard, SubmitTimesheetInput, TeamMemberTimesheetSummary, UpdateTimesheetDetailInput } from '../types/index.js';
+import { TimeReportDashboard, SubmitTimesheetInput, TeamMemberTimesheetSummary, UpdateTimesheetDetailInput, AutoFillTimesheetInput, BatchFillMonthlyTimesheetInput, BatchFillMonthlyTimesheetResult } from '../types/index.js';
 export declare class TimesheetService {
     /**
      * Get timesheet dashboard for a specific date (today by default)
@@ -26,9 +26,9 @@ export declare class TimesheetService {
         message: string;
     }>;
     /**
-     * Automatically generate and submit timesheet from Git commits
+     * Automatically generate and submit timesheet from Git commits with leave deduction & nearby borrow support
      */
-    autoFillFromGit(dateStr?: string, targetHours?: number, customRepos?: Array<{
+    autoFillFromGit(param?: string | AutoFillTimesheetInput, legacyTargetHours?: number, legacyRepos?: Array<{
         name: string;
         path: string;
     }>): Promise<{
@@ -36,6 +36,10 @@ export declare class TimesheetService {
         message: string;
         summary?: any;
     }>;
+    /**
+     * 【全月智能补工时】一键扫描指定月份工作日，支持 Git 提交、临近借用、休假扣减与模糊补齐
+     */
+    batchFillMonthlyTimesheet(input: BatchFillMonthlyTimesheetInput): Promise<BatchFillMonthlyTimesheetResult>;
     /**
      * Managerial: Get team members timesheet compliance summary
      */

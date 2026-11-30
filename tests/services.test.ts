@@ -354,3 +354,77 @@ test('announcement service lists and publishes enterprise proclamations', async 
   assert.equal(requests[1].action, 'Ecp.Proclamation.save');
   assert.equal(requests[1].payload.data.FName, '项目发版通知');
 });
+
+test('workday utility correctly identifies 2026 Chinese workdays, holidays and makeup days', async () => {
+  const { isWorkday, getMonthWorkdays } = await import('../src/utils/workdayUtil.js');
+
+  // Normal workdays and weekends
+  assert.equal(isWorkday('2026-11-02'), true); // Monday
+  assert.equal(isWorkday('2026-11-07'), false); // Saturday
+  assert.equal(isWorkday('2026-11-08'), false); // Sunday
+
+  // 2026 National Day holiday and makeup day
+  assert.equal(isWorkday('2026-10-01'), false); // National Day holiday
+  assert.equal(isWorkday('2026-10-10'), true); // Saturday makeup workday
+
+  // November 2026 has 21 workdays
+  const novWorkdays = getMonthWorkdays('2026-11');
+  assert.equal(novWorkdays.length, 21);
+  assert.equal(novWorkdays[0], '2026-11-02');
+  assert.equal(novWorkdays[novWorkdays.length - 1], '2026-11-30');
+});
+
+test('autoFillFromGit supports leave hours deduction and empty taskId for leave entry', async () => {
+  const timesheetService = new TimesheetService();
+  const requests: Array<{ action: string; payload?: any }> = [];
+
+  await withEcpMocks({
+    postAction: async (action, payload) => {
+      requests.push({ action, payload });
+      if (action === 'Ecp.TimeReport.getAllRelevantObjs') {
+        return { taskItems: [{ value: 'task-100', text: '11月开发任务' }] };
+      }
+      if (action === 'Ecp.TimeReport.getAllDetailDatas') {
+        return { datas: [] };
+      }
+      if (action === 'Ecp.TimeReport.getActivityTypeItem') {
+        return { typeItems: [{ text: '產品研發' }, { text: '休假' }] };
+      }
+      if (action === 'Ecp.TimeReport.getCurProgress') {
+        return { progress: 80 };
+      }
+      if (action === 'Ecp.TimeReport.addMainUnitEntity') {
+        return { state: 'ok', entityIds: ['main-1'] };
+      }
+      if (action === 'Ecp.TimeReport.addDetails') {
+        return { state: 'ok' };
+      }
+      throw new Error(`Unexpected Action ${action}`);
+    },
+  }, async () => {
+    await timesheetService.autoFillFromGit({
+      date: '2026-11-23',
+      targetHours: 8,
+      leaveHours: 3,
+      leaveDetail: '特休假',
+      activityType: '產品研發',
+    });
+  });
+
+  const detailSaveReq = requests.find((r) => r.action === 'Ecp.TimeReport.addDetails');
+  assert.ok(detailSaveReq);
+  const details = detailSaveReq.payload.allDetails;
+  assert.equal(details.length, 2);
+
+  // Leave entry: 3 hours, no task, type 休假
+  assert.equal(details[0].workTime, 3);
+  assert.equal(details[0].type, '休假');
+  assert.equal(details[0].taskId, '');
+  assert.equal(details[0].WorkDescription, '休假-特休假');
+
+  // Dev entry: 5 hours (8 - 3 = 5), task-100, type 產品研發
+  assert.equal(details[1].workTime, 5);
+  assert.equal(details[1].type, '產品研發');
+  assert.equal(details[1].taskId, 'task-100');
+});
+

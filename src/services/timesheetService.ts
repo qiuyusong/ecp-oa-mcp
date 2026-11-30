@@ -1,5 +1,6 @@
 import { ecpClient } from '../clients/ecpClient.js';
 import { gitService } from './gitService.js';
+import { isWorkday, getMonthWorkdays } from '../utils/workdayUtil.js';
 import {
   TimeReportDashboard,
   TimeReportTaskItem,
@@ -7,6 +8,10 @@ import {
   SubmitTimesheetInput,
   TeamMemberTimesheetSummary,
   UpdateTimesheetDetailInput,
+  AutoFillTimesheetInput,
+  BatchFillMonthlyTimesheetInput,
+  BatchFillMonthlyTimesheetResult,
+  LeaveDaySpec,
 } from '../types/index.js';
 
 export class TimesheetService {
@@ -214,38 +219,80 @@ export class TimesheetService {
   }
 
   /**
-   * Automatically generate and submit timesheet from Git commits
+   * Automatically generate and submit timesheet from Git commits with leave deduction & nearby borrow support
    */
   public async autoFillFromGit(
-    dateStr?: string,
-    targetHours: number = 8.0,
-    customRepos?: Array<{ name: string; path: string }>
+    param?: string | AutoFillTimesheetInput,
+    legacyTargetHours: number = 8.0,
+    legacyRepos?: Array<{ name: string; path: string }>
   ): Promise<{ success: boolean; message: string; summary?: any }> {
-    const targetDate = dateStr || new Date().toISOString().split('T')[0];
-    const commitsSummary = await gitService.getDailyCommits(targetDate, customRepos);
-    const dashboard = await this.getDashboard(targetDate);
+    const options: AutoFillTimesheetInput =
+      typeof param === 'string' || param === undefined
+        ? { date: param, targetHours: legacyTargetHours, repos: legacyRepos }
+        : param;
 
-    if (dashboard.tasks.length === 0) {
-      return {
-        success: false,
-        message: `未找到当月可关联的任务，请先在 ECP 中分配或认领任务。`,
-      };
+    const targetDate = options.date || new Date().toISOString().split('T')[0];
+    const targetHours = options.targetHours ?? 8.0;
+    const leaveHours = options.leaveHours ?? 0;
+    const leaveDetail = options.leaveDetail || '特休假';
+    const devHours = Math.max(0, targetHours - leaveHours);
+
+    const dashboard = await this.getDashboard(targetDate);
+    let primaryTask: TimeReportTaskItem | undefined;
+    if (devHours > 0) {
+      if (dashboard.tasks.length === 0) {
+        return {
+          success: false,
+          message: `未找到当月可关联的任务，请先在 ECP 中分配或认领任务。`,
+        };
+      }
+      primaryTask = dashboard.tasks[0];
     }
 
-    const primaryTask = dashboard.tasks[0];
-    const description = commitsSummary.commits.length > 0
-      ? commitsSummary.suggestedDescription
-      : '日常模块重构与功能联调测试';
+    const commitsSummary = await gitService.getDailyCommits(targetDate, options.repos);
+    let description = '';
+    let source: 'direct' | 'nearby' | 'fuzzy' = 'direct';
+
+    if (commitsSummary.commits.length > 0) {
+      description = commitsSummary.suggestedDescription;
+      source = 'direct';
+    } else if (options.borrowNearbyCommits !== false) {
+      const monthStart = `${targetDate.slice(0, 7)}-01`;
+      const monthCommits = await gitService.getCommitsForRange(monthStart, targetDate, undefined, options.repos);
+      const picked = gitService.pickNearbyCommit(targetDate, monthCommits, new Set());
+      if (picked) {
+        description = `[${picked.commit.repoName}] ${picked.commit.summary}`;
+        source = 'nearby';
+      } else {
+        description = gitService.getFuzzyDescription(targetDate);
+        source = 'fuzzy';
+      }
+    } else {
+      description = gitService.getFuzzyDescription(targetDate);
+      source = 'fuzzy';
+    }
+
+    const entries: SubmitTimesheetInput['entries'] = [];
+    if (leaveHours > 0) {
+      entries.push({
+        taskId: '',
+        hours: leaveHours,
+        activityType: '休假',
+        description: `休假-${leaveDetail}`,
+      });
+    }
+    if (devHours > 0 && primaryTask) {
+      entries.push({
+        taskId: primaryTask.id,
+        hours: devHours,
+        activityType: options.activityType || '產品研發',
+        description: description,
+      });
+    }
 
     const submitResult = await this.submitTimesheet({
       date: targetDate,
-      entries: [
-        {
-          taskId: primaryTask.id,
-          hours: targetHours,
-          description: `[Git自动填报] ${description}`,
-        },
-      ],
+      entries,
     });
 
     return {
@@ -254,10 +301,177 @@ export class TimesheetService {
       summary: {
         date: targetDate,
         targetHours,
-        taskName: primaryTask.taskName,
+        leaveHours,
+        devHours,
+        source,
+        taskName: primaryTask?.taskName,
         commitCount: commitsSummary.totalCommits,
         description,
       },
+    };
+  }
+
+  /**
+   * 【全月智能补工时】一键扫描指定月份工作日，支持 Git 提交、临近借用、休假扣减与模糊补齐
+   */
+  public async batchFillMonthlyTimesheet(
+    input: BatchFillMonthlyTimesheetInput
+  ): Promise<BatchFillMonthlyTimesheetResult> {
+    const today = new Date().toISOString().split('T')[0];
+    const month = input.month || today.slice(0, 7);
+    const upToDate = input.upToDate || (month === today.slice(0, 7) ? today : undefined);
+    const workdays = getMonthWorkdays(month, upToDate);
+
+    if (workdays.length === 0) {
+      return {
+        month,
+        totalWorkdays: 0,
+        submittedDays: 0,
+        skippedDays: 0,
+        totalHours: 0,
+        leaveDaysCount: 0,
+        details: [],
+      };
+    }
+
+    // 预载整月 Git 提交
+    const monthCommits = await gitService.getCommitsForRange(
+      workdays[0],
+      workdays[workdays.length - 1],
+      undefined,
+      input.repos
+    );
+
+    // 预载当月任务
+    const refDashboard = await this.getDashboard(workdays[workdays.length - 1]);
+    const primaryTask = refDashboard.tasks[0];
+    if (!primaryTask) {
+      throw new Error(`未找到当前用户在 ${month} 月可关联的 ECP 开发任务，请先在系统中认领。`);
+    }
+
+    const usedHashes = new Set<string>();
+    const existingDescriptions = new Set<string>();
+    const leaveDayMap = new Map<string, LeaveDaySpec>();
+    for (const l of input.leaveDays || []) {
+      leaveDayMap.set(l.date, l);
+    }
+
+    const targetDailyHours = input.targetDailyHours ?? 8.0;
+    const defaultActivityType = input.activityType || '產品研發';
+    const results: BatchFillMonthlyTimesheetResult['details'] = [];
+    let submittedDays = 0;
+    let skippedDays = 0;
+    let totalHoursSubmitted = 0;
+    let leaveDaysCount = 0;
+
+    for (const date of workdays) {
+      // 1. 检查该日期是否已有工时明细
+      let existingHours = 0;
+      try {
+        const detailRes = await ecpClient.postAction<any>('Ecp.TimeReport.getAllDetailDatas', {
+          dateTime: `${date} 00:00:00`,
+        });
+        const rawDetails = Array.isArray(detailRes?.datas) ? detailRes.datas : (Array.isArray(detailRes?.data) ? detailRes.data : []);
+        existingHours = rawDetails.reduce((sum: number, d: any) => sum + Number(d.FWorkTime || 0), 0);
+      } catch (err: any) {
+        console.warn(`[BatchFill] Failed to check details for ${date}: ${err.message}`);
+      }
+
+      if (!input.overwrite && existingHours >= targetDailyHours) {
+        skippedDays++;
+        results.push({
+          date,
+          status: 'SKIPPED',
+          hours: existingHours,
+          description: '当日已满工时，已跳过',
+          source: 'already_filled',
+        });
+        continue;
+      }
+
+      // 2. 检查是否有请假
+      const leaveSpec = leaveDayMap.get(date);
+      const leaveHours = leaveSpec ? leaveSpec.hours : 0;
+      const leaveDetail = leaveSpec?.detail || '特休假';
+      const devHours = Math.max(0, targetDailyHours - leaveHours);
+      if (leaveHours > 0) leaveDaysCount++;
+
+      // 3. 确定工作描述
+      let desc = '';
+      let source: 'direct' | 'nearby' | 'fuzzy' | 'leave' = 'direct';
+
+      const dayCommits = monthCommits.get(date) || [];
+      if (dayCommits.length > 0) {
+        desc = dayCommits.map((c) => `[${c.repoName}] ${c.summary}`).slice(0, 5).join('; ');
+        dayCommits.forEach((c) => usedHashes.add(c.hash));
+        source = 'direct';
+      } else if (input.borrowNearbyCommits !== false) {
+        const picked = gitService.pickNearbyCommit(date, monthCommits, usedHashes);
+        if (picked) {
+          desc = `[借用提交] [${picked.commit.repoName}] ${picked.commit.summary}`;
+          usedHashes.add(picked.commit.hash);
+          source = 'nearby';
+        } else {
+          desc = gitService.getFuzzyDescription(date, existingDescriptions);
+          source = 'fuzzy';
+        }
+      } else {
+        desc = gitService.getFuzzyDescription(date, existingDescriptions);
+        source = 'fuzzy';
+      }
+
+      existingDescriptions.add(desc);
+
+      // 4. 构建明细并提交
+      const entries: SubmitTimesheetInput['entries'] = [];
+      if (leaveHours > 0) {
+        entries.push({
+          taskId: '',
+          hours: leaveHours,
+          activityType: '休假',
+          description: `休假-${leaveDetail}`,
+        });
+      }
+      if (devHours > 0) {
+        entries.push({
+          taskId: primaryTask.id,
+          hours: devHours,
+          activityType: defaultActivityType,
+          description: desc,
+        });
+      }
+
+      try {
+        await this.submitTimesheet({ date, entries });
+        submittedDays++;
+        totalHoursSubmitted += (leaveHours + devHours);
+        results.push({
+          date,
+          status: 'SUBMITTED',
+          hours: leaveHours + devHours,
+          description: entries.map((e) => `${e.activityType}(${e.hours}h): ${e.description}`).join(' | '),
+          source: leaveHours > 0 && devHours === 0 ? 'leave' : source,
+        });
+      } catch (err: any) {
+        results.push({
+          date,
+          status: 'ERROR',
+          hours: 0,
+          description: desc,
+          source,
+          error: err.message,
+        });
+      }
+    }
+
+    return {
+      month,
+      totalWorkdays: workdays.length,
+      submittedDays,
+      skippedDays,
+      totalHours: totalHoursSubmitted,
+      leaveDaysCount,
+      details: results,
     };
   }
 

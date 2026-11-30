@@ -48,7 +48,8 @@ flowchart TD
 * **`ecp_submit_timesheet`**：手工提交个人工时明细到 ECP 系统（支持初次填报与同日追加）。
 * **`ecp_update_timesheet_detail`**：修改指定的一条工时明细（调整任务、工时数、描述等）。
 * **`ecp_delete_timesheet_detail`**：删除指定的工时明细条目并自动重新计算当日工时。
-* **`ecp_auto_fill_timesheet_from_git`**：【一键填工时】扫描本地 Git 仓库当日 commits，智能生成工作描述并提交至 ECP。
+* **`ecp_auto_fill_timesheet_from_git`**：【一键填工时】扫描本地 Git 仓库当天的 commits，支持休假扣减（如特休假）、临近日期提交借用与模糊补齐并提交至 ECP。
+* **`ecp_batch_fill_monthly_timesheet`**：【全月智能补工时】一键扫描指定月份的所有法定工作日，智能结合 Git 提交、临近借用、休假扣减（如特休假）与月末模糊补齐，批量提交至 ECP（支持跳过已满工时的日期）。
 * **`ecp_get_team_timesheet_summary`**：【主管管理】获取管辖团队或专案成员在指定日期的工时合规大盘（未填/少填名单）。
 * **`ecp_remind_missing_timesheet`**：【主管管理】对未填或少填工时的成员发送系统工时催报通知。
 

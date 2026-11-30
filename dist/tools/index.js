@@ -55,11 +55,36 @@ export function registerTools(server) {
             content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
         };
     });
-    server.tool('ecp_auto_fill_timesheet_from_git', '【一键填工时】自动扫描本地 Git 仓库当天的 commit 记录，智能分摊工时并提交至 ECP', {
+    server.tool('ecp_auto_fill_timesheet_from_git', '【一键填工时】自动扫描本地 Git 仓库当天的 commit 记录，支持休假扣减（如特休假）、临近借用并提交至 ECP', {
         date: z.string().optional().describe('目标日期，格式 YYYY-MM-DD，默认今天'),
         targetHours: z.number().optional().default(8.0).describe('总填报目标工时，默认 8.0'),
-    }, async ({ date, targetHours }) => {
-        const res = await timesheetService.autoFillFromGit(date, targetHours);
+        activityType: z.string().optional().default('產品研發').describe('活动类型，默认“產品研發”'),
+        leaveHours: z.number().optional().describe('休假小时数（如 3），休假自动生成“休假-特休假”且不关联任务，剩余时数分配给研发任务'),
+        leaveDetail: z.string().optional().default('特休假').describe('休假明细类型，如“特休假”'),
+        borrowNearbyCommits: z.boolean().optional().default(true).describe('无提交时是否从临近日期借用多提交，默认 true'),
+    }, async (input) => {
+        const res = await timesheetService.autoFillFromGit(input);
+        return {
+            content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+        };
+    });
+    server.tool('ecp_batch_fill_monthly_timesheet', '【全月智能补工时】一键扫描指定月份工作日，智能结合 Git 提交、临近借用、休假扣减（如特休假）与模糊补齐，批量提交至 ECP', {
+        month: z.string().optional().describe('目标月份，格式 YYYY-MM，默认当月'),
+        upToDate: z.string().optional().describe('截止日期，格式 YYYY-MM-DD，默认今天或月末'),
+        targetDailyHours: z.number().optional().default(8.0).describe('每个工作日目标总工时，默认 8.0'),
+        activityType: z.string().optional().default('產品研發').describe('默认活动类型，默认“產品研發”'),
+        leaveDays: z
+            .array(z.object({
+            date: z.string().describe('请假日期，格式 YYYY-MM-DD'),
+            hours: z.number().describe('请假时数（小时）'),
+            detail: z.string().optional().default('特休假').describe('请假明细类型，如“特休假”'),
+        }))
+            .optional()
+            .describe('当月请假记录列表，系统将扣减当日任务工时并生成独立休假明细'),
+        overwrite: z.boolean().optional().default(false).describe('是否覆盖已填写的日期，默认 false（已填满的跳过）'),
+        borrowNearbyCommits: z.boolean().optional().default(true).describe('无提交时是否借用邻近多提交，默认 true'),
+    }, async (input) => {
+        const res = await timesheetService.batchFillMonthlyTimesheet(input);
         return {
             content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
         };
