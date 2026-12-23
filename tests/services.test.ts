@@ -10,19 +10,23 @@ import { AnnouncementService } from '../src/services/announcementService.js';
 async function withEcpMocks<T>(
   mocks: {
     getUserId?: () => Promise<string>;
+    getEmployeeId?: () => Promise<string>;
     postAction: (action: string, payload?: Record<string, any>) => Promise<any>;
   },
   run: () => Promise<T>
 ): Promise<T> {
   const client = ecpClient as any;
   const originalGetUserId = client.getUserId;
+  const originalGetEmployeeId = client.getEmployeeId;
   const originalPostAction = client.postAction;
   client.getUserId = mocks.getUserId || (async () => 'user-1');
+  client.getEmployeeId = mocks.getEmployeeId || mocks.getUserId || (async () => 'emp-1');
   client.postAction = mocks.postAction;
   try {
     return await run();
   } finally {
     client.getUserId = originalGetUserId;
+    client.getEmployeeId = originalGetEmployeeId;
     client.postAction = originalPostAction;
   }
 }

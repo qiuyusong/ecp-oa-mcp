@@ -20,7 +20,7 @@ export class TimesheetService {
    */
   public async getDashboard(dateStr?: string): Promise<TimeReportDashboard> {
     const date = dateStr || new Date().toISOString().split('T')[0];
-    const userId = await ecpClient.getUserId();
+    const userId = await ecpClient.getEmployeeId();
 
     const taskRes = await ecpClient.postAction<any>('Ecp.TimeReport.getAllRelevantObjs', { userId });
     const rawTasks = Array.isArray(taskRes?.taskItems) ? taskRes.taskItems : (Array.isArray(taskRes?.data) ? taskRes.data : []);
@@ -89,7 +89,7 @@ export class TimesheetService {
       }
     }
 
-    const userId = await ecpClient.getUserId();
+    const userId = await ecpClient.getEmployeeId();
     const totalHours = input.entries.reduce((sum, e) => sum + e.hours, 0);
     if (totalHours > 24) {
       throw new Error('Daily time report hours cannot exceed 24.');
@@ -186,7 +186,7 @@ export class TimesheetService {
    * Update an existing timesheet detail entry
    */
   public async updateDetail(input: UpdateTimesheetDetailInput): Promise<{ success: boolean; message: string }> {
-    const userId = await ecpClient.getUserId();
+    const userId = await ecpClient.getEmployeeId();
     const date = input.date || new Date().toISOString().split('T')[0];
     const res = await ecpClient.postAction<any>('Ecp.TimeReport.updateTimeReportDetail', {
       trpDetail: input.trpDetailId,
@@ -489,7 +489,7 @@ export class TimesheetService {
     members: TeamMemberTimesheetSummary[];
   }> {
     const date = dateStr || new Date().toISOString().split('T')[0];
-    const currentUserId = await ecpClient.getUserId();
+    const currentUserId = await ecpClient.getEmployeeId();
 
     const memberMap = new Map<string, { id: string; name: string }>();
 

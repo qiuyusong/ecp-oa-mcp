@@ -4,7 +4,7 @@ export class TaskService {
      * Create a task (assign to oneself or a team member)
      */
     async createTask(input) {
-        const currentUserId = await ecpClient.getUserId();
+        const currentUserId = await ecpClient.getEmployeeId();
         const assigneeId = input.assigneeId || currentUserId;
         const isSelf = assigneeId === currentUserId;
         const res = await ecpClient.postAction('Ecp.Task.save', {
@@ -69,7 +69,7 @@ export class TaskService {
      * Personal: List my tasks
      */
     async listMyTasks(status) {
-        const userId = await ecpClient.getUserId();
+        const userId = await ecpClient.getEmployeeId();
         return this.listTasks('Ecp.Task.getListData', userId, status);
     }
     /**

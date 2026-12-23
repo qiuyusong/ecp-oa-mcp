@@ -7,7 +7,7 @@ export class TimesheetService {
      */
     async getDashboard(dateStr) {
         const date = dateStr || new Date().toISOString().split('T')[0];
-        const userId = await ecpClient.getUserId();
+        const userId = await ecpClient.getEmployeeId();
         const taskRes = await ecpClient.postAction('Ecp.TimeReport.getAllRelevantObjs', { userId });
         const rawTasks = Array.isArray(taskRes?.taskItems) ? taskRes.taskItems : (Array.isArray(taskRes?.data) ? taskRes.data : []);
         const tasks = rawTasks.map((task) => ({
@@ -71,7 +71,7 @@ export class TimesheetService {
                 throw new Error(`Activity type "${entry.activityType}" is not available in ECP.`);
             }
         }
-        const userId = await ecpClient.getUserId();
+        const userId = await ecpClient.getEmployeeId();
         const totalHours = input.entries.reduce((sum, e) => sum + e.hours, 0);
         if (totalHours > 24) {
             throw new Error('Daily time report hours cannot exceed 24.');
@@ -166,7 +166,7 @@ export class TimesheetService {
      * Update an existing timesheet detail entry
      */
     async updateDetail(input) {
-        const userId = await ecpClient.getUserId();
+        const userId = await ecpClient.getEmployeeId();
         const date = input.date || new Date().toISOString().split('T')[0];
         const res = await ecpClient.postAction('Ecp.TimeReport.updateTimeReportDetail', {
             trpDetail: input.trpDetailId,
@@ -432,7 +432,7 @@ export class TimesheetService {
      */
     async getTeamTimesheetSummary(dateStr, departmentId) {
         const date = dateStr || new Date().toISOString().split('T')[0];
-        const currentUserId = await ecpClient.getUserId();
+        const currentUserId = await ecpClient.getEmployeeId();
         const memberMap = new Map();
         // 1. Discover members from projects managed by current user
         try {

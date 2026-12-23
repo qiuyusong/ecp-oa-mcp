@@ -14,7 +14,7 @@ export class TaskService {
     planEndDate: string;
     description?: string;
   }): Promise<{ success: boolean; taskId: string; message: string }> {
-    const currentUserId = await ecpClient.getUserId();
+    const currentUserId = await ecpClient.getEmployeeId();
     const assigneeId = input.assigneeId || currentUserId;
     const isSelf = assigneeId === currentUserId;
 
@@ -86,7 +86,7 @@ export class TaskService {
    * Personal: List my tasks
    */
   public async listMyTasks(status?: 'PENDING' | 'IN_PROGRESS' | 'FINISHED' | 'CLOSED'): Promise<TaskModel[]> {
-    const userId = await ecpClient.getUserId();
+    const userId = await ecpClient.getEmployeeId();
     return this.listTasks('Ecp.Task.getListData', userId, status);
   }
 

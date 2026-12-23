@@ -17,7 +17,9 @@ export declare class EcpClient {
     private tokenId;
     private sessionCookie;
     private onlineUserId;
+    private employeeId;
     private loginPromise;
+    private employeeIdPromise;
     constructor(options?: {
         baseUrl?: string;
         username?: string;
@@ -33,6 +35,11 @@ export declare class EcpClient {
     private updateSessionCookies;
     private sessionConfig;
     getUserId(): Promise<string>;
+    /**
+     * Resolve the ECP Employee ID (distinct from position/account User ID returned by token/apply).
+     * Required by TimeReport and Task Actions.
+     */
+    getEmployeeId(): Promise<string>;
     postAction<T = any>(action: string, payload?: Record<string, any>): Promise<T>;
     post<T = any>(path: string, payload?: Record<string, any>): Promise<T>;
     get<T = any>(path: string, params?: Record<string, any>): Promise<T>;

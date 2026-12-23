@@ -132,3 +132,48 @@ test('Action session errors are rejected when the server returns _failed_ with H
 
   await assert.rejects(ecp.postAction('Ecp.Project.getListData'), /Qs\.Auth\.SessionInvalid/);
 });
+
+test('getEmployeeId prefers employee.id over position user.id from token apply', async () => {
+  const client = axios.create({
+    adapter: async (config) => response(config, {
+      _header_: { success: true },
+      tokenId: 'test-token',
+      user: { id: 'position-user-id' },
+      employee: { id: 'employee-id-1' },
+    }),
+  });
+  const ecp = new EcpClient({ username: 'account', password: 'password', client });
+
+  assert.equal(await ecp.getEmployeeId(), 'employee-id-1');
+  assert.equal(await ecp.getUserId(), 'position-user-id');
+});
+
+test('getEmployeeId falls back to Ecp.Aile.getOnlineUser when token apply omits employee.id', async () => {
+  const urls: string[] = [];
+  const client = axios.create({
+    adapter: async (config) => {
+      urls.push(config.url || '');
+      if (config.url === '/openapi/aile/token/apply') {
+        return response(config, {
+          _header_: { success: true },
+          tokenId: 'test-token',
+          user: { id: 'position-user-id' },
+        });
+      }
+      if (config.url === '/qsvd-action/Ecp.Aile.getOnlineUser.data') {
+        return response(config, {
+          _header_: { success: true },
+          userId: 'employee-id-from-online-user',
+        });
+      }
+      throw new Error(`Unexpected URL ${config.url}`);
+    },
+  });
+  const ecp = new EcpClient({ username: 'account', password: 'password', client });
+
+  assert.equal(await ecp.getEmployeeId(), 'employee-id-from-online-user');
+  // Second call should hit cache without calling Ecp.Aile.getOnlineUser again
+  assert.equal(await ecp.getEmployeeId(), 'employee-id-from-online-user');
+  assert.equal(await ecp.getUserId(), 'position-user-id');
+  assert.deepEqual(urls, ['/openapi/aile/token/apply', '/qsvd-action/Ecp.Aile.getOnlineUser.data']);
+});

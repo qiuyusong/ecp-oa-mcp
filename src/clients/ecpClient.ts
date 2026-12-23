@@ -33,7 +33,9 @@ export class EcpClient {
   private tokenId: string | null = config.ecp.authToken || null;
   private sessionCookie: string | null = null;
   private onlineUserId: string | null = config.user.userId || null;
+  private employeeId: string | null = null;
   private loginPromise: Promise<boolean> | null = null;
+  private employeeIdPromise: Promise<string | null> | null = null;
 
   constructor(options: {
     baseUrl?: string;
@@ -55,6 +57,7 @@ export class EcpClient {
     this.client = options.client || axios.create({
       baseURL: this.options.baseUrl,
       timeout: 15000,
+      proxy: process.env.ECP_USE_PROXY === 'true' ? undefined : false,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     });
   }
@@ -90,6 +93,7 @@ export class EcpClient {
       const data = assertEcpSuccess(path, res.data);
       if (!data.tokenId) throw new Error('ECP login succeeded without tokenId');
       this.tokenId = data.tokenId;
+      this.employeeId = data.employee?.id || this.employeeId;
       this.onlineUserId = data.user?.id || data.employee?.id || this.onlineUserId;
       return true;
     } catch (err: any) {
@@ -127,6 +131,46 @@ export class EcpClient {
       throw new Error('ECP user ID is unavailable; configure valid ECP credentials or USER_ID.');
     }
     return this.onlineUserId;
+  }
+
+  /**
+   * Resolve the ECP Employee ID (distinct from position/account User ID returned by token/apply).
+   * Required by TimeReport and Task Actions.
+   */
+  public async getEmployeeId(): Promise<string> {
+    if (this.employeeId) return this.employeeId;
+    await this.login();
+    if (this.employeeId) return this.employeeId;
+
+    if (!this.employeeIdPromise) {
+      this.employeeIdPromise = (async () => {
+        try {
+          const online = await this.postAction<any>('Ecp.Aile.getOnlineUser', {});
+          if (online?.userId) {
+            this.employeeId = String(online.userId);
+            return this.employeeId;
+          }
+        } catch {
+          // Fallback to Quicksilver employee info endpoint
+        }
+        try {
+          const emp = await this.postAction<any>('Qs.OnlineUser.getCurrentUserInformation', { type: 'employee' });
+          if (emp?.userId) {
+            this.employeeId = String(emp.userId);
+            return this.employeeId;
+          }
+        } catch {
+          // Ignore and fall back to onlineUserId below
+        }
+        return null;
+      })().finally(() => {
+        this.employeeIdPromise = null;
+      });
+    }
+
+    const resolved = await this.employeeIdPromise;
+    if (resolved) return resolved;
+    return this.getUserId();
   }
 
   public async postAction<T = any>(action: string, payload: Record<string, any> = {}): Promise<T> {
