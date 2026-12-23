@@ -77,6 +77,13 @@ export class TimesheetService {
             throw new Error('Daily time report hours cannot exceed 24.');
         }
         const existing = await this.getDashboard(input.date);
+        const taskNameMap = new Map();
+        for (const task of existing.tasks) {
+            if (task.id && task.taskName) {
+                const cleanTaskName = task.taskName.split('--')[0].trim();
+                taskNameMap.set(task.id.toLowerCase(), cleanTaskName);
+            }
+        }
         const taskProgress = new Map();
         for (const entry of input.entries) {
             if (!entry.taskId || taskProgress.has(entry.taskId.toLowerCase()))
@@ -136,6 +143,8 @@ export class TimesheetService {
             end.setTime(end.getTime() + elapsedHours * 60 * 60 * 1000);
             const type = entry.activityType.trim();
             const description = entry.description;
+            const resolvedTaskName = entry.taskName?.split('--')[0].trim()
+                || (entry.taskId ? taskNameMap.get(entry.taskId.toLowerCase()) : undefined);
             return {
                 taskId: entry.taskId,
                 type,
@@ -143,7 +152,7 @@ export class TimesheetService {
                 progress: entry.taskId ? taskProgress.get(entry.taskId.toLowerCase()) : 0,
                 outputValue: 0,
                 WorkDescription: description,
-                fname: [entry.taskId, type, description].filter(Boolean).join(':'),
+                fname: [resolvedTaskName, type, description].filter(Boolean).join(':'),
                 fdatetime: `${input.date} ${start.toTimeString().slice(0, 8)}`,
                 fenddatetime: `${input.date} ${end.toTimeString().slice(0, 8)}`,
                 userId,
@@ -255,6 +264,7 @@ export class TimesheetService {
         if (devHours > 0 && primaryTask) {
             entries.push({
                 taskId: primaryTask.id,
+                taskName: primaryTask.taskName,
                 hours: devHours,
                 activityType: options.activityType || '產品研發',
                 description: description,
@@ -389,6 +399,7 @@ export class TimesheetService {
             if (devHours > 0) {
                 entries.push({
                     taskId: primaryTask.id,
+                    taskName: primaryTask.taskName,
                     hours: devHours,
                     activityType: defaultActivityType,
                     description: desc,

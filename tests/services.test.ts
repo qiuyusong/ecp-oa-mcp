@@ -425,10 +425,13 @@ test('autoFillFromGit supports leave hours deduction and empty taskId for leave 
   assert.equal(details[0].type, '休假');
   assert.equal(details[0].taskId, '');
   assert.equal(details[0].WorkDescription, '休假-特休假');
+  assert.equal(details[0].fname, '休假:休假-特休假');
 
   // Dev entry: 5 hours (8 - 3 = 5), task-100, type 產品研發
   assert.equal(details[1].workTime, 5);
   assert.equal(details[1].type, '產品研發');
   assert.equal(details[1].taskId, 'task-100');
+  assert.ok(details[1].fname.startsWith('11月开发任务:產品研發:'), `Expected fname to start with task name, got ${details[1].fname}`);
+  assert.ok(!details[1].fname.includes('task-100'), 'fname must not contain raw taskId UUID');
 });
 

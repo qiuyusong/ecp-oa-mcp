@@ -35,6 +35,7 @@ export interface SubmitTimesheetInput {
   date: string;
   entries: Array<{
     taskId?: string;
+    taskName?: string;
     hours: number;
     description: string;
     activityType?: string;
