@@ -381,6 +381,20 @@ test('workday utility correctly identifies 2026 Chinese workdays, holidays and m
   assert.equal(novWorkdays.length, 21);
   assert.equal(novWorkdays[0], '2026-11-02');
   assert.equal(novWorkdays[novWorkdays.length - 1], '2026-11-30');
+
+  // 2027 Chinese holidays and makeup workdays (国办发明电〔2026〕10号)
+  assert.equal(isWorkday('2027-01-01'), false); // 元旦 (Fri)
+  assert.equal(isWorkday('2027-01-31'), true);  // 春节调休 (Sun)
+  assert.equal(isWorkday('2027-02-05'), false); // 除夕 (Fri)
+  assert.equal(isWorkday('2027-02-14'), true);  // 春节调休 (Sun)
+  assert.equal(isWorkday('2027-04-05'), false); // 清明 (Mon)
+  assert.equal(isWorkday('2027-05-05'), false); // 劳动节 (Wed)
+  assert.equal(isWorkday('2027-05-08'), true);  // 劳动节调休 (Sat)
+  assert.equal(isWorkday('2027-06-09'), false); // 端午 (Wed)
+  assert.equal(isWorkday('2027-09-15'), false); // 中秋 (Wed)
+  assert.equal(isWorkday('2027-09-26'), true);  // 国庆调休 (Sun)
+  assert.equal(isWorkday('2027-10-07'), false); // 国庆 (Thu)
+  assert.equal(isWorkday('2027-10-09'), true);  // 国庆调休 (Sat)
 });
 
 test('autoFillFromGit supports leave hours deduction and empty taskId for leave entry', async () => {
