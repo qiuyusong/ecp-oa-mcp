@@ -35,15 +35,17 @@ export class AnnouncementService {
   ): Promise<{ success: boolean; id: string; message: string }> {
     const userId = await ecpClient.getUserId();
     const res = await ecpClient.postAction<any>('Ecp.Proclamation.save', {
-      data: {
-        FName: title,
-        FContent: content,
-        FUserId: userId,
-        FPublishDate: new Date().toISOString(),
-      },
+      data: [
+        {
+          FName: title,
+          FContent: content,
+          FUserId: userId,
+          FPublishDate: new Date().toISOString(),
+        },
+      ],
     });
 
-    const id = res?.entityId || res?.id || res?.data?.entityId || '';
+    const id = res?.entityIds?.[0] || res?.entityId || res?.id || res?.data?.entityId || '';
     return {
       success: true,
       id,

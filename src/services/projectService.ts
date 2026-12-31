@@ -22,17 +22,19 @@ export class ProjectService {
     if (!defaultMethod?.FId) throw new Error('ECP has no available default project method.');
 
     const res = await ecpClient.postAction<any>('Ecp.Project.save', {
-      data: {
-        FName: input.name,
-        FUserId: userId,
-        FProjectMethodId: defaultMethod.FId,
-        FPlanStartDate: input.planStartDate,
-        FPlanEndDate: input.planEndDate,
-        FDescription: input.description,
-        FPlanHours: input.budgetHours ?? 0,
-      },
+      data: [
+        {
+          FName: input.name,
+          FUserId: userId,
+          FProjectMethodId: defaultMethod.FId,
+          FPlanStartDate: input.planStartDate,
+          FPlanEndDate: input.planEndDate,
+          FDescription: input.description,
+          FPlanHours: input.budgetHours ?? 0,
+        },
+      ],
     });
-    const projectId = res?.entityId || res?.id || res?.data?.entityId || res?.data?.id;
+    const projectId = res?.entityIds?.[0] || res?.entityId || res?.id || res?.data?.entityId || res?.data?.id;
     if (!projectId) throw new Error('ECP Project save Action returned no project ID.');
     return {
       success: true,

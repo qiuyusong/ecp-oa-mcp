@@ -87,8 +87,9 @@ test('project creation resolves and submits the required default project method'
 
   assert.equal(result.projectId, 'created-project');
   assert.deepEqual(requests.map(({ action }) => action), ['Ecp.ProjectMethod.getListData', 'Ecp.Project.save']);
-  assert.equal(requests[1].payload.data.FProjectMethodId, 'method-default');
-  assert.equal(requests[1].payload.data.FPlanHours, 0);
+  assert.ok(Array.isArray(requests[1].payload.data));
+  assert.equal(requests[1].payload.data[0].FProjectMethodId, 'method-default');
+  assert.equal(requests[1].payload.data[0].FPlanHours, 0);
 });
 
 test('task creation sends the task description field used by AIPower', async () => {
@@ -109,7 +110,8 @@ test('task creation sends the task description field used by AIPower', async () 
     description: 'Detailed requirements',
   }));
 
-  assert.equal(savePayload?.data.FTaskDescription, 'Detailed requirements');
+  assert.ok(Array.isArray(savePayload?.data));
+  assert.equal(savePayload?.data[0].FTaskDescription, 'Detailed requirements');
 });
 
 test('team task overdue filter excludes tasks whose planned end date has passed', async () => {
@@ -356,7 +358,8 @@ test('announcement service lists and publishes enterprise proclamations', async 
   assert.equal(list.length, 1);
   assert.equal(list[0].title, '国庆放假通知');
   assert.equal(requests[1].action, 'Ecp.Proclamation.save');
-  assert.equal(requests[1].payload.data.FName, '项目发版通知');
+  assert.ok(Array.isArray(requests[1].payload.data));
+  assert.equal(requests[1].payload.data[0].FName, '项目发版通知');
 });
 
 test('workday utility correctly identifies 2026 Chinese workdays, holidays and makeup days', async () => {
@@ -417,21 +420,30 @@ test('autoFillFromGit supports leave hours deduction and empty taskId for leave 
 
   const detailSaveReq = requests.find((r) => r.action === 'Ecp.TimeReport.addDetails');
   assert.ok(detailSaveReq);
-  const details = detailSaveReq.payload.allDetails;
-  assert.equal(details.length, 2);
+  const jsonData = detailSaveReq.payload.jsonData;
+  const allDetails = detailSaveReq.payload.allDetails;
+  assert.equal(jsonData.length, 2);
+  assert.equal(allDetails.length, 2);
 
   // Leave entry: 3 hours, no task, type 休假
-  assert.equal(details[0].workTime, 3);
-  assert.equal(details[0].type, '休假');
-  assert.equal(details[0].taskId, '');
-  assert.equal(details[0].WorkDescription, '休假-特休假');
-  assert.equal(details[0].fname, '休假:休假-特休假');
+  assert.equal(jsonData[0].workTime, 3);
+  assert.equal(jsonData[0].type, '休假');
+  assert.equal(jsonData[0].taskId, '');
+  assert.equal(jsonData[0].WorkDescription, '休假-特休假');
+  assert.equal(jsonData[0].fname, '休假:休假-特休假');
+  assert.equal(allDetails[0].trpDetail, '');
+  assert.equal(allDetails[0].workHours, 3);
+  assert.equal(allDetails[0].description, '休假-特休假');
+  assert.equal(allDetails[0].date, '2026-11-23T00:00:00.000Z');
 
   // Dev entry: 5 hours (8 - 3 = 5), task-100, type 產品研發
-  assert.equal(details[1].workTime, 5);
-  assert.equal(details[1].type, '產品研發');
-  assert.equal(details[1].taskId, 'task-100');
-  assert.ok(details[1].fname.startsWith('11月开发任务:產品研發:'), `Expected fname to start with task name, got ${details[1].fname}`);
-  assert.ok(!details[1].fname.includes('task-100'), 'fname must not contain raw taskId UUID');
+  assert.equal(jsonData[1].workTime, 5);
+  assert.equal(jsonData[1].type, '產品研發');
+  assert.equal(jsonData[1].taskId, 'task-100');
+  assert.ok(jsonData[1].fname.startsWith('11月开发任务:產品研發:'), `Expected fname to start with task name, got ${jsonData[1].fname}`);
+  assert.ok(!jsonData[1].fname.includes('task-100'), 'fname must not contain raw taskId UUID');
+  assert.equal(allDetails[1].trpDetail, '');
+  assert.equal(allDetails[1].workHours, 5);
+  assert.equal(allDetails[1].date, '2026-11-23T00:00:00.000Z');
 });
 

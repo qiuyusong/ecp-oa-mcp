@@ -8,17 +8,19 @@ export class TaskService {
         const assigneeId = input.assigneeId || currentUserId;
         const isSelf = assigneeId === currentUserId;
         const res = await ecpClient.postAction('Ecp.Task.save', {
-            data: {
-                FProjectId: input.projectId,
-                FName: input.taskName,
-                FUserId: assigneeId,
-                FPredictHour: input.predictHours,
-                FPredictStartDate: input.planStartDate,
-                FPredictEndDate: input.planEndDate,
-                FTaskDescription: input.description,
-            },
+            data: [
+                {
+                    FProjectId: input.projectId,
+                    FName: input.taskName,
+                    FUserId: assigneeId,
+                    FPredictHour: input.predictHours,
+                    FPredictStartDate: input.planStartDate,
+                    FPredictEndDate: input.planEndDate,
+                    FTaskDescription: input.description,
+                },
+            ],
         });
-        const taskId = res?.entityId || res?.id || res?.data?.entityId || res?.data?.id;
+        const taskId = res?.entityIds?.[0] || res?.entityId || res?.id || res?.data?.entityId || res?.data?.id;
         if (!taskId)
             throw new Error('ECP Task save Action returned no task ID.');
         return {
@@ -35,11 +37,14 @@ export class TaskService {
             const check = await ecpClient.postAction('Ecp.Task.doFinishCheck', { taskId: input.taskId });
             if (check?.allFinished === false)
                 throw new Error('Task cannot be submitted for completion until all collaborators finish.');
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const completedDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
             const res = await ecpClient.postAction('Ecp.Task.submit', {
                 entityIds: [input.taskId],
                 data: {
                     FFinishDescription: input.finishDescription,
-                    FCompletedDate: new Date().toISOString(),
+                    FCompletedDate: completedDate,
                 },
                 workflowCode: 'Ecp.Task.FinishAudit',
             });
@@ -58,7 +63,7 @@ export class TaskService {
         if (input.actualHours)
             updateData.FHours = input.actualHours;
         await ecpClient.postAction('Ecp.Task.save', {
-            data: updateData,
+            data: [updateData],
         });
         return {
             success: true,

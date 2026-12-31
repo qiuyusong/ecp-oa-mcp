@@ -134,8 +134,11 @@ export class TimesheetService {
             throw new Error(`ECP rejected time report main entity (state=${mainRes?.state || 'unknown'}, whatTime=${mainRes?.whatTime ?? 'unknown'}).`);
         }
         const entityId = mainRes.entityIds[0];
+        const dateIso = `${input.date}T00:00:00.000Z`;
         let elapsedHours = 0;
-        const jsonData = input.entries.map((entry) => {
+        const jsonData = [];
+        const allDetails = [];
+        for (const entry of input.entries) {
             const start = new Date(`${input.date}T09:00:00`);
             start.setTime(start.getTime() + elapsedHours * 60 * 60 * 1000);
             elapsedHours += entry.hours;
@@ -145,24 +148,38 @@ export class TimesheetService {
             const description = entry.description;
             const resolvedTaskName = entry.taskName?.split('--')[0].trim()
                 || (entry.taskId ? taskNameMap.get(entry.taskId.toLowerCase()) : undefined);
-            return {
+            const fname = [resolvedTaskName, type, description].filter(Boolean).join(':');
+            const progress = entry.taskId ? taskProgress.get(entry.taskId.toLowerCase()) ?? 0 : 0;
+            jsonData.push({
                 taskId: entry.taskId,
                 type,
                 workTime: entry.hours,
-                progress: entry.taskId ? taskProgress.get(entry.taskId.toLowerCase()) : 0,
+                progress,
                 outputValue: 0,
                 WorkDescription: description,
-                fname: [resolvedTaskName, type, description].filter(Boolean).join(':'),
+                fname,
                 fdatetime: `${input.date} ${start.toTimeString().slice(0, 8)}`,
                 fenddatetime: `${input.date} ${end.toTimeString().slice(0, 8)}`,
                 userId,
-            };
-        });
+            });
+            allDetails.push({
+                trpDetail: '',
+                taskId: entry.taskId,
+                type,
+                workHours: entry.hours,
+                progress,
+                outputValue: 0,
+                description,
+                fname,
+                userId,
+                date: dateIso,
+            });
+        }
         const detailRes = await ecpClient.postAction('Ecp.TimeReport.addDetails', {
             entityId,
             userId,
             jsonData,
-            allDetails: jsonData,
+            allDetails,
         });
         if (detailRes?.state !== 'ok')
             throw new Error(`ECP did not confirm time report detail save (state=${detailRes?.state || 'unknown'}).`);
