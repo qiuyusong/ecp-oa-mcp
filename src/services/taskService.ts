@@ -88,6 +88,95 @@ export class TaskService {
   }
 
   /**
+   * Fetch full task form fields (including FTaskDescription, FStatus, FHours, FProgress).
+   */
+  public async getTaskDetail(taskId: string): Promise<{
+    id: string;
+    name: string;
+    status: string;
+    statusLabel: string;
+    progress: number;
+    predictHours: number;
+    actualHours: number;
+    planStartDate?: string;
+    planEndDate?: string;
+    description: string;
+    finishDescription: string;
+  }> {
+    const res = await ecpClient.postAction<any>('Ecp.Task.getFormData', {
+      pageCode: 'Ecp.Task.Form',
+      entityId: taskId,
+    });
+    const d = typeof res?.editDataJson === 'string' ? JSON.parse(res.editDataJson) : (res?.editDataJson || {});
+    return {
+      id: d.FId || taskId,
+      name: d.FName || '',
+      status: d.FStatus || '',
+      statusLabel: d['FStatus$'] || d.FStatus || '',
+      progress: Number(d.FProgress || 0),
+      predictHours: Number(d.FPredictHour || 0),
+      actualHours: Number(d.FHours || 0),
+      planStartDate: d.FPredictStartDate,
+      planEndDate: d.FPredictEndDate,
+      description: d.FTaskDescription || '',
+      finishDescription: d.FFinishDescription || '',
+    };
+  }
+
+  /**
+   * Close / submit task completion workflow (with optional description update & precondition check).
+   */
+  public async closeTask(input: {
+    taskId: string;
+    taskDescription?: string;
+    finishDescription?: string;
+    completedDate?: string;
+  }): Promise<{
+    success: boolean;
+    taskId: string;
+    processId?: string;
+    status: string;
+    message: string;
+  }> {
+    if (input.taskDescription !== undefined) {
+      await ecpClient.postAction('Ecp.Task.save', {
+        data: [{ FId: input.taskId, FTaskDescription: input.taskDescription }],
+      });
+    }
+    const detail = await this.getTaskDetail(input.taskId);
+    const check = await ecpClient.postAction<any>('Ecp.Task.doFinishCheck', {
+      taskId: input.taskId,
+      unitCode: 'Ecp.Task',
+      ...(detail.planEndDate ? { predictEndDate: detail.planEndDate } : {}),
+    });
+    if (check?.allFinished === false) {
+      throw new Error('Task cannot be closed until all collaborators finish.');
+    }
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const completedDate = input.completedDate || `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const finishDesc = input.finishDescription ?? input.taskDescription ?? detail.description;
+
+    const submitRes = await ecpClient.postAction<any>('Ecp.Task.submit', {
+      entityIds: [input.taskId],
+      data: {
+        FCompletedDate: completedDate,
+        FFinishDescription: finishDesc,
+        ...(input.taskDescription !== undefined ? { FTaskDescription: input.taskDescription } : {}),
+      },
+      workflowCode: 'Ecp.Task.FinishAudit',
+    });
+    const after = await this.getTaskDetail(input.taskId);
+    return {
+      success: true,
+      taskId: input.taskId,
+      processId: submitRes?.processIds?.[0],
+      status: after.statusLabel || after.status,
+      message: `任务「${after.name || input.taskId}」已提交关闭审核，当前状态：${after.statusLabel || after.status}。`,
+    };
+  }
+
+  /**
    * Personal: List my tasks
    */
   public async listMyTasks(status?: 'PENDING' | 'IN_PROGRESS' | 'FINISHED' | 'CLOSED'): Promise<TaskModel[]> {

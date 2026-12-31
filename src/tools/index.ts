@@ -5,6 +5,10 @@ import { projectService } from '../services/projectService.js';
 import { taskService } from '../services/taskService.js';
 import { approvalService } from '../services/approvalService.js';
 import { announcementService } from '../services/announcementService.js';
+import { sharedFormService, SHARED_FORM_UNIT_ID } from '../services/sharedFormService.js';
+import { monthlyDocService } from '../services/monthlyDocService.js';
+import { distributeManpowerHours } from '../utils/manpowerUtil.js';
+import { ecpClient } from '../clients/ecpClient.js';
 
 export function registerTools(server: McpServer) {
   // ==========================================
@@ -299,6 +303,37 @@ export function registerTools(server: McpServer) {
     }
   );
 
+  server.tool(
+    'ecp_get_task_detail',
+    '查询任务详情（含状态、计划/实际工时、进度、任务描述与完结说明）',
+    {
+      taskId: z.string().describe('任务 ID'),
+    },
+    async ({ taskId }) => {
+      const res = await taskService.getTaskDetail(taskId);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_close_task',
+    '填写/精简任务描述并提交关闭审核流程（Ecp.Task.doFinishCheck + Ecp.Task.FinishAudit）',
+    {
+      taskId: z.string().describe('任务 ID'),
+      taskDescription: z.string().optional().describe('可选：关闭前更新到 FTaskDescription 的任务描述/总结'),
+      finishDescription: z.string().optional().describe('可选：完结说明（默认沿用任务描述）'),
+      completedDate: z.string().optional().describe('完成时间，格式 YYYY-MM-DD HH:mm，默认当前时间'),
+    },
+    async (input) => {
+      const res = await taskService.closeTask(input);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
   // ==========================================
   // 4. 统一审核流程工具 (Unified Approval Tools)
   // ==========================================
@@ -376,6 +411,164 @@ export function registerTools(server: McpServer) {
     },
     async ({ title, content }) => {
       const res = await announcementService.publishAnnouncement(title, content);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  // ==========================================
+  // 6. 签呈与共用表单管理 (Shared Form / Sign-off Tools)
+  // ==========================================
+
+  const sharedFormTypeSchema = z.enum([
+    'OTHER',
+    'OPPORTUNITY_PROJECT',
+    'OPPORTUNITY_PROJECT_PURCHASE',
+    'HR',
+    'FINANCE',
+  ]);
+
+  server.tool(
+    'ecp_list_shared_forms',
+    '查询 ECP 签呈/共用表单列表（支持按关键词、签呈类型与仅看本人筛选）',
+    {
+      keyword: z.string().optional().describe('按主旨、单号或类型筛选关键词'),
+      formType: sharedFormTypeSchema.optional().describe('签呈类型：OTHER=簽呈(其他/按月签呈/立项), OPPORTUNITY_PROJECT=簽呈(商機專案), OPPORTUNITY_PROJECT_PURCHASE=簽呈(商機專案暨採購), HR=簽呈(人資), FINANCE=簽呈(財務)'),
+      onlyMine: z.boolean().optional().default(true).describe('是否仅筛选当前登录人申请的单据，默认 true'),
+      pageSize: z.number().optional().default(100).describe('每页条数，默认 100'),
+      pageIndex: z.number().optional().default(1).describe('页码，从 1 开始'),
+    },
+    async (filter) => {
+      const res = await sharedFormService.listSharedForms(filter);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_get_shared_form',
+    '获取指定签呈的完整表单内容及其「附件」页签（Ecp.Document）文档列表',
+    {
+      entityId: z.string().describe('签呈记录 ID'),
+      editId: z.string().optional().describe('可选：表单类型 editId'),
+    },
+    async ({ entityId, editId }) => {
+      const res = await sharedFormService.getSharedForm(entityId, editId);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_create_shared_form',
+    '创建按月签呈或专案签呈（自动取号、自动填充申请人/部门/职称、支持上传多份 Ecp.Document 附件，默认保存草稿或可选直接送审）',
+    {
+      formType: sharedFormTypeSchema.optional().default('OTHER').describe('签呈类型：OTHER=簽呈(其他/月度待签核/立项), OPPORTUNITY_PROJECT=簽呈(商機專案), OPPORTUNITY_PROJECT_PURCHASE=簽呈(商機專案暨採購), HR=簽呈(人資), FINANCE=簽呈(財務)'),
+      subject: z.string().describe('签呈主旨，如“2026年Aile生态开发人时案-12月待簽核文件”'),
+      description: z.string().describe('签呈说明正文'),
+      attachments: z
+        .array(
+          z.object({
+            filePath: z.string().describe('本地附件绝对路径'),
+            description: z.string().optional().describe('附件说明'),
+          })
+        )
+        .optional()
+        .describe('需要上传到「附件」页签（Ecp.Document）的本地文件列表'),
+      extraFields: z.record(z.any()).optional().describe('专案签呈等附加字段，如 FBExpectedDate / FOExpectedDate / FKExpectedDate / FPExpectedDate / FProjectCount / F_News / FAdvancePerchase'),
+      submitImmediately: z.boolean().optional().default(false).describe('创建并上传附件后是否立即送审，默认 false（仅保存草稿）'),
+    },
+    async (input) => {
+      const res = await sharedFormService.createSharedForm(input);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_submit_shared_form',
+    '将已保存的签呈草稿送出至审批流程（EFF.SharedForm.submit）',
+    {
+      entityId: z.string().describe('签呈记录 ID'),
+      editId: z.string().optional().describe('可选：表单类型 editId'),
+    },
+    async ({ entityId, editId }) => {
+      const res = await sharedFormService.submitSharedForm(entityId, editId);
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_upload_entity_document',
+    '向指定 ECP 单据（如签呈、专案、任务）的「附件」页签（Ecp.Document.SlaveList）上传本地文档',
+    {
+      entityId: z.string().describe('目标单据记录 ID'),
+      filePath: z.string().describe('本地文件绝对路径'),
+      description: z.string().optional().describe('附件说明'),
+      unitId: z.string().optional().default(SHARED_FORM_UNIT_ID).describe('目标单据 unitId，默认 EFF.SharedForm'),
+    },
+    async (input) => {
+      const res = await ecpClient.uploadEntityDocument({
+        unitId: input.unitId,
+        entityId: input.entityId,
+        filePath: input.filePath,
+        description: input.description,
+      });
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  // ==========================================
+  // 7. 月度签呈文档与人力试算表工具 (Monthly Docs & Manpower)
+  // ==========================================
+
+  server.tool(
+    'ecp_distribute_manpower_hours',
+    '按团队规则将总工时拆分为人力试算表的 PM / SA / PG 时数（每一项个位数严格 <= 5，优先 <= 3）',
+    {
+      totalHours: z.number().describe('总工时（小时）'),
+      monthNumber: z.number().min(1).max(12).optional().describe('月份（1-12），用于 PM 41/42 交替默认值'),
+      pmHours: z.number().optional().describe('可选：手动指定 PM 时数'),
+      saHours: z.number().optional().describe('可选：手动指定 SA 时数'),
+      pgHours: z.number().optional().describe('可选：手动指定 PG 时数'),
+    },
+    async ({ totalHours, monthNumber, pmHours, saHours, pgHours }) => {
+      const res = distributeManpowerHours(totalHours, { monthNumber, pmHours, saHours, pgHours });
+      return {
+        content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
+      };
+    }
+  );
+
+  server.tool(
+    'ecp_generate_monthly_docs',
+    '根据 ECP 专案当月任务实际工时与交付内容，自动套用上月模板生成《需求人力试算表V1.0.xlsx》（含 PM/SA/PG 个位数控制与 Excel 公式重算）与《需求验收单.docx》，并可选一键创建签呈草稿、上传双附件及送审',
+    {
+      projectId: z.string().describe('ECP 专案 ID'),
+      projectName: z.string().optional().describe('可选：专案名称（默认从 ECP 查询）'),
+      month: z.string().describe('目标月份，格式 YYYY-MM'),
+      baseDir: z.string().describe('项目文档根目录，如 E:\\work\\project\\2026\\开发案\\Aile'),
+      templateMonth: z.number().min(1).max(12).optional().describe('可选：模板所在月份编号（默认上个月）'),
+      pmHours: z.number().optional().describe('可选：手动指定 PM 时数'),
+      saHours: z.number().optional().describe('可选：手动指定 SA 时数'),
+      pgHours: z.number().optional().describe('可选：手动指定 PG 时数'),
+      totalHoursOverride: z.number().optional().describe('可选：覆盖从 ECP 汇总的总工时'),
+      authorName: z.string().optional().describe('可选：填表人/专案经理姓名（默认取当前登录人）'),
+      createSignoff: z.boolean().optional().default(false).describe('生成文档后是否自动创建按月签呈并上传双附件'),
+      submitSignoff: z.boolean().optional().default(false).describe('创建签呈后是否立即送审（需 createSignoff=true）'),
+      signoffSubject: z.string().optional().describe('可选：自定义签呈主旨'),
+      signoffDescription: z.string().optional().describe('可选：自定义签呈说明'),
+    },
+    async (input) => {
+      const res = await monthlyDocService.generateMonthlyDocs(input);
       return {
         content: [{ type: 'text', text: JSON.stringify(res, null, 2) }],
       };

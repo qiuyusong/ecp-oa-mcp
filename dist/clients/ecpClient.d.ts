@@ -43,6 +43,34 @@ export declare class EcpClient {
     postAction<T = any>(action: string, payload?: Record<string, any>): Promise<T>;
     post<T = any>(path: string, payload?: Record<string, any>): Promise<T>;
     get<T = any>(path: string, params?: Record<string, any>): Promise<T>;
+    /**
+     * Call a raw browser-session Quicksilver endpoint (e.g. /Ecp.Document.getListData.data?pageCode=...)
+     * where the backend requires ActionContext.getPage() to be populated via session cookie + query pageCode.
+     */
+    postSessionAction<T = any>(action: string, payload?: Record<string, any>, query?: Record<string, string>): Promise<T>;
+    /**
+     * Upload a local file as an Ecp.Document entity attachment (used by EFF.SharedForm "附件" tab, etc.).
+     */
+    uploadEntityDocument(input: {
+        unitId: string;
+        entityId: string;
+        filePath: string;
+        description?: string;
+    }): Promise<{
+        id: string;
+        fileName: string;
+        size: number;
+    }>;
+    /**
+     * Fetch current logged-in position user profile from EFF.SharedForm defaults / Qs.OnlineUser.
+     */
+    getCurrentUserProfile(): Promise<{
+        userId: string;
+        userName: string;
+        departmentId: string;
+        departmentName: string;
+        duty: string;
+    }>;
 }
 export declare const ecpClient: EcpClient;
 export {};

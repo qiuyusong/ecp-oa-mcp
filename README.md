@@ -60,7 +60,9 @@ flowchart TD
 
 ### 3. 任务管理 (Task Tools)
 * **`ecp_create_task`**：创建新任务，支持指派给自己或分派给团队成员。
+* **`ecp_get_task_detail`**：查询任务详情（含状态、计划/实际工时、进度、任务描述与完结说明）。
 * **`ecp_update_my_task`**：更新个人名下任务进度与描述，或提交完结验收。
+* **`ecp_close_task`**：填写/精简任务描述并执行完结前检查（`doFinishCheck`）与关闭审核提交（`Ecp.Task.FinishAudit`）。
 * **`ecp_list_my_tasks`**：查询分配给当前用户的任务列表。
 * **`ecp_list_team_tasks`**：【主管管理】查询团队全部任务，或管辖专案下的执行任务全景。
 * **`ecp_audit_task_finish`**：【主管管理】根据任务 ID 联动底层工作项验收下属申请完结的任务，通过归档，驳回打回修改。
@@ -74,7 +76,18 @@ flowchart TD
 * **`ecp_list_announcements`**：查询企业或部门发布的最新公告列表。
 * **`ecp_publish_announcement`**：【主管发布】发布新的企业或团队通知公告。
 
-> **注**：考勤打卡（上下班打卡/补卡/加班申请）已从核心流程中解耦隔离，聚焦于纯粹的工时、任务、专案、审批与公告闭环。
+### 6. 签呈与共用表单管理 (Shared Form / Sign-off Tools)
+* **`ecp_list_shared_forms`**：查询签呈/共用表单列表（支持按关键词、签呈类型与仅看本人筛选）。
+* **`ecp_get_shared_form`**：获取指定签呈的完整表单字段与「附件」页签（`Ecp.Document`）文档列表。
+* **`ecp_create_shared_form`**：创建按月签呈（`OTHER`）、专案签呈（`OPPORTUNITY_PROJECT`）、专案暨采购签呈（`OPPORTUNITY_PROJECT_PURCHASE`）、人资（`HR`）或财务（`FINANCE`）签呈；自动取号、填充申请人/部门/职称、上传多份 `Ecp.Document` 附件，支持保存草稿或直接送审。
+* **`ecp_submit_shared_form`**：将已保存的签呈草稿送出至审批流程（`EFF.SharedForm.submit`）。
+* **`ecp_upload_entity_document`**：向签呈、专案、任务等单据的「附件」页签（`Ecp.Document.SlaveList`）上传本地文档。
+
+### 7. 月度签呈文档与人力试算表 (Monthly Docs & Manpower Tools)
+* **`ecp_distribute_manpower_hours`**：按团队规范将总工时拆分为 `PM / SA / PG` 时数（每项个位数严格 `≤ 5`，优先 `≤ 3`，且总和精确相等）。
+* **`ecp_generate_monthly_docs`**：根据 ECP 专案当月任务实际工时与交付内容，自动套用上月模板生成《需求人力试算表V1.0.xlsx》（含公式重算）与《需求验收单.docx》（自动清理 HTML），并可选一键创建按月签呈、上传双附件及送审。
+
+> **注**：考勤打卡（上下班打卡/补卡/加班申请）已从核心流程中解耦隔离，聚焦于纯粹的工时、任务、专案、签呈、审批与公告闭环。
 
 ---
 

@@ -6,6 +6,8 @@ import { TaskService } from '../src/services/taskService.js';
 import { TimesheetService } from '../src/services/timesheetService.js';
 import { ApprovalService } from '../src/services/approvalService.js';
 import { AnnouncementService } from '../src/services/announcementService.js';
+import { SharedFormService, SHARED_FORM_EDIT_IDS, SHARED_FORM_UNIT_ID } from '../src/services/sharedFormService.js';
+import { distributeManpowerHours, stripHtmlToLines, buildMonthlySignoffText } from '../src/utils/manpowerUtil.js';
 
 async function withEcpMocks<T>(
   mocks: {
@@ -445,5 +447,144 @@ test('autoFillFromGit supports leave hours deduction and empty taskId for leave 
   assert.equal(allDetails[1].trpDetail, '');
   assert.equal(allDetails[1].workHours, 5);
   assert.equal(allDetails[1].date, '2026-11-23T00:00:00.000Z');
+});
+
+test('distributeManpowerHours enforces units digit <= 5 and prefers <= 3 while preserving exact total', () => {
+  for (const total of [430, 518, 538, 553, 583, 603, 637, 795, 815, 919]) {
+    const dist = distributeManpowerHours(total, { monthNumber: 12 });
+    assert.equal(dist.pmHours + dist.saHours + dist.pgHours, total, `total=${total}`);
+    assert.ok(dist.withinMaxDigit, `Expected digits <= 5 for ${total}, got ${JSON.stringify(dist)}`);
+    assert.ok(dist.withinPreferredDigit, `Expected digits <= 3 for ${total}, got ${JSON.stringify(dist)}`);
+    assert.ok(dist.saHours >= dist.pgHours, `Expected SA >= PG for ${total}`);
+  }
+
+  // Respect explicit PM/SA/PG values when sum matches
+  const explicit = distributeManpowerHours(538, { pmHours: 42, saHours: 254, pgHours: 242 });
+  assert.equal(explicit.pmHours, 42);
+  assert.equal(explicit.saHours, 254);
+  assert.equal(explicit.pgHours, 242);
+  assert.equal(explicit.withinMaxDigit, true);
+
+  assert.throws(() => distributeManpowerHours(538, { pmHours: 42, saHours: 250, pgHours: 240 }), /must equal/);
+});
+
+test('stripHtmlToLines and buildMonthlySignoffText clean rich-text ECP descriptions', () => {
+  const lines = stripHtmlToLines('<h3>标题&nbsp;A</h3><p>第一行 &amp; 第二项<br />第三行&times;2</p><ul><li>条目一</li></ul>');
+  assert.deepEqual(lines, ['标题 A', '第一行 & 第二项', '第三行×2', '- 条目一']);
+
+  const txt = buildMonthlySignoffText('2026年Aile生态开发人时案', 12);
+  assert.equal(txt.subject, '2026年Aile生态开发人时案-12月待簽核文件');
+  assert.ok(txt.description.includes('12月人力試算表'));
+});
+
+test('sharedFormService creates sign-off with serial number, uploads Ecp.Document attachments, and submits', async () => {
+  const calls: Array<{ method: string; action: string; payload?: any }> = [];
+  const client = ecpClient as any;
+  const origPost = client.postAction;
+  const origPostSession = client.postSessionAction;
+  const origUpload = client.uploadEntityDocument;
+  const origProfile = client.getCurrentUserProfile;
+
+  client.getCurrentUserProfile = async () => ({
+    userId: 'user-pos-1',
+    userName: '宋秋雨 (課副理)',
+    departmentId: 'dept-1',
+    departmentName: 'NJCRM開發部(課)',
+    duty: '課副理',
+  });
+  client.postAction = async (action: string, payload?: any) => {
+    calls.push({ method: 'postAction', action, payload });
+    if (action === 'EFF.SharedForm.getSerialNumber') return { serialNumber: '202612-099' };
+    if (action === 'EFF.SharedForm.save') return { entityIds: ['sf-1'] };
+    if (action === 'EFF.SharedForm.getFormData') {
+      return {
+        editDataJson: JSON.stringify({
+          FId: 'sf-1',
+          FSerialNum: '202612-099',
+          FStatus: calls.some((c) => c.action === 'EFF.SharedForm.submit') ? 'DepMgrAudit' : 'New',
+          FStatus$: calls.some((c) => c.action === 'EFF.SharedForm.submit') ? '上層主管審核中' : '新建',
+          FEditId: SHARED_FORM_EDIT_IDS.OTHER,
+          FEditId$: '簽呈(其他)',
+          FSubject: '2026年Aile生态开发人时案-12月待簽核文件',
+          FDescription: '测试说明',
+          FName: '宋秋雨 (課副理)的申請單',
+        }),
+      };
+    }
+    if (action === 'EFF.SharedForm.submit') return { processIds: ['proc-1'], entityIds: ['sf-1'] };
+    throw new Error(`Unexpected action ${action}`);
+  };
+  client.postSessionAction = async () => ({ data: { records: [] } });
+  client.uploadEntityDocument = async (input: any) => {
+    calls.push({ method: 'upload', action: 'Ecp.Document.UploadEntityDocument', payload: input });
+    return { id: 'doc-1', fileName: 'test.xlsx', size: 123 };
+  };
+
+  try {
+    const svc = new SharedFormService();
+    const res = await svc.createSharedForm({
+      formType: 'OTHER',
+      subject: '2026年Aile生态开发人时案-12月待簽核文件',
+      description: '测试说明',
+      attachments: [{ filePath: 'E:\\fake\\test.xlsx', description: '测试附件' }],
+      submitImmediately: true,
+    });
+    assert.equal(res.entityId, 'sf-1');
+    assert.equal(res.serialNumber, '202612-099');
+    assert.equal(res.processId, 'proc-1');
+    assert.equal(res.status, '上層主管審核中');
+    assert.equal(res.attachments.length, 1);
+
+    const saveCall = calls.find((c) => c.action === 'EFF.SharedForm.save');
+    assert.ok(Array.isArray(saveCall?.payload.data));
+    assert.equal(saveCall?.payload.data[0].FSerialNum, '202612-099');
+
+    const uploadCall = calls.find((c) => c.method === 'upload');
+    assert.equal(uploadCall?.payload.unitId, SHARED_FORM_UNIT_ID);
+    assert.equal(uploadCall?.payload.entityId, 'sf-1');
+  } finally {
+    client.postAction = origPost;
+    client.postSessionAction = origPostSession;
+    client.uploadEntityDocument = origUpload;
+    client.getCurrentUserProfile = origProfile;
+  }
+});
+
+test('taskService.closeTask updates description, runs finish check, and submits FinishAudit', async () => {
+  const actions: string[] = [];
+  const service = new TaskService();
+
+  const res = await withEcpMocks({
+    postAction: async (action, payload = {}) => {
+      actions.push(action);
+      if (action === 'Ecp.Task.save') {
+        assert.ok(Array.isArray(payload.data));
+        assert.equal(payload.data[0].FTaskDescription, '精简总结');
+        return { entityIds: ['task-1'] };
+      }
+      if (action === 'Ecp.Task.getFormData') {
+        return {
+          editDataJson: JSON.stringify({
+            FId: 'task-1',
+            FName: '12月任务',
+            FStatus: actions.includes('Ecp.Task.submit') ? 'FinishAuditing' : 'Executing',
+            FStatus$: actions.includes('Ecp.Task.submit') ? '關閉審核中' : '執行中',
+            FPredictEndDate: '2026-12-31 23:59',
+            FTaskDescription: '精简总结',
+          }),
+        };
+      }
+      if (action === 'Ecp.Task.doFinishCheck') return { allFinished: true };
+      if (action === 'Ecp.Task.submit') return { processIds: ['proc-close-1'], entityIds: ['task-1'] };
+      throw new Error(`Unexpected action ${action}`);
+    },
+  }, async () => service.closeTask({
+    taskId: 'task-1',
+    taskDescription: '精简总结',
+  }));
+
+  assert.equal(res.processId, 'proc-close-1');
+  assert.equal(res.status, '關閉審核中');
+  assert.deepEqual(actions, ['Ecp.Task.save', 'Ecp.Task.getFormData', 'Ecp.Task.doFinishCheck', 'Ecp.Task.submit', 'Ecp.Task.getFormData']);
 });
 

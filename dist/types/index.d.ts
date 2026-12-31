@@ -209,3 +209,99 @@ export interface AuditActionInput {
     action: 'APPROVE' | 'REJECT';
     comment?: string;
 }
+export type SharedFormType = 'OTHER' | 'OPPORTUNITY_PROJECT' | 'OPPORTUNITY_PROJECT_PURCHASE' | 'HR' | 'FINANCE';
+export interface SharedFormDocumentItem {
+    id: string;
+    name: string;
+    size: number;
+    description?: string;
+    uploadTime?: string;
+    uploader?: string;
+    status?: string;
+}
+export interface SharedFormItem {
+    id: string;
+    serialNumber?: string;
+    name: string;
+    subject?: string;
+    description?: string;
+    formType?: SharedFormType;
+    formTypeLabel?: string;
+    editId?: string;
+    status?: string;
+    statusLabel?: string;
+    applicantId?: string;
+    applicantName?: string;
+    departmentId?: string;
+    departmentName?: string;
+    fillDate?: string;
+    duty?: string;
+    documents?: SharedFormDocumentItem[];
+}
+export interface CreateSharedFormInput {
+    formType?: SharedFormType;
+    subject: string;
+    description: string;
+    attachments?: Array<{
+        filePath: string;
+        description?: string;
+    }>;
+    extraFields?: Record<string, any>;
+    submitImmediately?: boolean;
+}
+export interface ManpowerDistribution {
+    totalHours: number;
+    pmHours: number;
+    saHours: number;
+    pgHours: number;
+    unitDigits: {
+        pm: number;
+        sa: number;
+        pg: number;
+    };
+    withinPreferredDigit: boolean;
+    withinMaxDigit: boolean;
+}
+export interface GenerateMonthlyDocsInput {
+    projectId: string;
+    projectName?: string;
+    month: string;
+    baseDir: string;
+    templateMonth?: number;
+    pmHours?: number;
+    saHours?: number;
+    pgHours?: number;
+    totalHoursOverride?: number;
+    customerName?: string;
+    authorName?: string;
+    createSignoff?: boolean;
+    submitSignoff?: boolean;
+    signoffSubject?: string;
+    signoffDescription?: string;
+}
+export interface GenerateMonthlyDocsResult {
+    month: string;
+    projectId: string;
+    projectName: string;
+    outputDir: string;
+    excelPath: string;
+    docxPath: string;
+    distribution: ManpowerDistribution;
+    memberHours: Array<{
+        name: string;
+        taskName: string;
+        hours: number;
+        includedInDoc: boolean;
+    }>;
+    signoff?: {
+        entityId: string;
+        serialNumber: string;
+        status: string;
+        attachments: Array<{
+            id: string;
+            fileName: string;
+            size: number;
+        }>;
+        processId?: string;
+    };
+}

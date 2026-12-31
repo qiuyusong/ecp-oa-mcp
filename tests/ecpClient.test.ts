@@ -10,6 +10,9 @@ function response(config: any, data: unknown, headers: Record<string, any> = {})
 test('list and ordinary Action endpoints use their respective .data routes', () => {
   assert.equal(actionPath('Ecp.Task.getListData'), '/qsvd-list/Ecp.Task.getListData.data');
   assert.equal(actionPath('Ecp.Task.save'), '/qsvd-action/Ecp.Task.save.data');
+  assert.equal(actionPath('EFF.SharedForm.getListData'), '/qsvd-list/EFF.SharedForm.getListData.data');
+  assert.equal(actionPath('EFF.SharedForm.save'), '/qsvd-action/EFF.SharedForm.save.data');
+  assert.equal(actionPath('EFF.SharedForm.submit'), '/qsvd-action/EFF.SharedForm.submit.data');
 });
 
 test('all ECP module Actions used by MCP map to their module-specific routes', () => {

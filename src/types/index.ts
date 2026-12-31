@@ -242,3 +242,102 @@ export interface AuditActionInput {
   action: 'APPROVE' | 'REJECT';
   comment?: string;
 }
+
+// ==========================================
+// Shared Form (簽呈) & Monthly Docs Types
+// ==========================================
+
+export type SharedFormType =
+  | 'OTHER'                         // 簽呈(其他) - 月度待签核文件 / 立案签呈
+  | 'OPPORTUNITY_PROJECT'           // 簽呈(商機專案)
+  | 'OPPORTUNITY_PROJECT_PURCHASE'  // 簽呈(商機專案暨採購)
+  | 'HR'                            // 簽呈(人資)
+  | 'FINANCE';                      // 簽呈(財務)
+
+export interface SharedFormDocumentItem {
+  id: string;
+  name: string;
+  size: number;
+  description?: string;
+  uploadTime?: string;
+  uploader?: string;
+  status?: string;
+}
+
+export interface SharedFormItem {
+  id: string;
+  serialNumber?: string;
+  name: string;
+  subject?: string;
+  description?: string;
+  formType?: SharedFormType;
+  formTypeLabel?: string;
+  editId?: string;
+  status?: string;
+  statusLabel?: string;
+  applicantId?: string;
+  applicantName?: string;
+  departmentId?: string;
+  departmentName?: string;
+  fillDate?: string;
+  duty?: string;
+  documents?: SharedFormDocumentItem[];
+}
+
+export interface CreateSharedFormInput {
+  formType?: SharedFormType;
+  subject: string;
+  description: string;
+  attachments?: Array<{
+    filePath: string;
+    description?: string;
+  }>;
+  extraFields?: Record<string, any>;
+  submitImmediately?: boolean;
+}
+
+export interface ManpowerDistribution {
+  totalHours: number;
+  pmHours: number;
+  saHours: number;
+  pgHours: number;
+  unitDigits: { pm: number; sa: number; pg: number };
+  withinPreferredDigit: boolean; // 所有项个位数均 <= 3
+  withinMaxDigit: boolean;       // 所有项个位数均 <= 5
+}
+
+export interface GenerateMonthlyDocsInput {
+  projectId: string;
+  projectName?: string;
+  month: string; // YYYY-MM
+  baseDir: string; // e.g. E:\work\project\2026\开发案\Aile
+  templateMonth?: number; // 默认取上个月
+  pmHours?: number;
+  saHours?: number;
+  pgHours?: number;
+  totalHoursOverride?: number;
+  customerName?: string;
+  authorName?: string;
+  createSignoff?: boolean;
+  submitSignoff?: boolean;
+  signoffSubject?: string;
+  signoffDescription?: string;
+}
+
+export interface GenerateMonthlyDocsResult {
+  month: string;
+  projectId: string;
+  projectName: string;
+  outputDir: string;
+  excelPath: string;
+  docxPath: string;
+  distribution: ManpowerDistribution;
+  memberHours: Array<{ name: string; taskName: string; hours: number; includedInDoc: boolean }>;
+  signoff?: {
+    entityId: string;
+    serialNumber: string;
+    status: string;
+    attachments: Array<{ id: string; fileName: string; size: number }>;
+    processId?: string;
+  };
+}

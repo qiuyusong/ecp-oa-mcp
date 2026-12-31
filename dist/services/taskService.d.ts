@@ -30,6 +30,37 @@ export declare class TaskService {
         message: string;
     }>;
     /**
+     * Fetch full task form fields (including FTaskDescription, FStatus, FHours, FProgress).
+     */
+    getTaskDetail(taskId: string): Promise<{
+        id: string;
+        name: string;
+        status: string;
+        statusLabel: string;
+        progress: number;
+        predictHours: number;
+        actualHours: number;
+        planStartDate?: string;
+        planEndDate?: string;
+        description: string;
+        finishDescription: string;
+    }>;
+    /**
+     * Close / submit task completion workflow (with optional description update & precondition check).
+     */
+    closeTask(input: {
+        taskId: string;
+        taskDescription?: string;
+        finishDescription?: string;
+        completedDate?: string;
+    }): Promise<{
+        success: boolean;
+        taskId: string;
+        processId?: string;
+        status: string;
+        message: string;
+    }>;
+    /**
      * Personal: List my tasks
      */
     listMyTasks(status?: 'PENDING' | 'IN_PROGRESS' | 'FINISHED' | 'CLOSED'): Promise<TaskModel[]>;

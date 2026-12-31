@@ -1,10 +1,12 @@
 import axios from 'axios';
+import fs from 'node:fs';
+import path from 'node:path';
 import { config } from '../config/env.js';
 export function actionPath(action, query = {}) {
     const parts = action.split('.');
     const method = parts.pop();
     const unit = parts.join('.');
-    if (!unit || !method || !/^(?:Ecp|Qs|Wf)(?:\.[A-Za-z0-9_]+)+$/.test(unit) || !/^[A-Za-z0-9_]+$/.test(method)) {
+    if (!unit || !method || !/^(?:Ecp|Qs|Wf|EFF)(?:\.[A-Za-z0-9_]+)+$/.test(unit) || !/^[A-Za-z0-9_]+$/.test(method)) {
         throw new Error(`Invalid ECP Action name: ${action}`);
     }
     const route = method === 'getListData' ? 'qsvd-list' : 'qsvd-action';
@@ -202,6 +204,123 @@ export class EcpClient {
         catch (err) {
             throw new Error(`ECP API Error [${path}]: ${err.response?.data?.message || err.message}`);
         }
+    }
+    /**
+     * Call a raw browser-session Quicksilver endpoint (e.g. /Ecp.Document.getListData.data?pageCode=...)
+     * where the backend requires ActionContext.getPage() to be populated via session cookie + query pageCode.
+     */
+    async postSessionAction(action, payload = {}, query = {}) {
+        if (!await this.login()) {
+            throw new Error('ECP credentials are required to call session Action endpoints.');
+        }
+        const qs = new URLSearchParams(query).toString();
+        const urlPath = `/${action}.data${qs ? `?${qs}` : ''}`;
+        try {
+            const res = await this.client.post(urlPath, payload, this.sessionConfig());
+            this.updateSessionCookies(res.headers['set-cookie']);
+            return assertEcpSuccess(urlPath, res.data);
+        }
+        catch (err) {
+            if (err.message?.startsWith(`ECP Action Error [${urlPath}]:`))
+                throw err;
+            const detail = err.response?.data?._header_?.errorMessage
+                || err.response?.data?._header_?.message
+                || err.response?.data?.message
+                || err.message;
+            throw new Error(`ECP Action Error [${urlPath}]: ${detail}`);
+        }
+    }
+    /**
+     * Upload a local file as an Ecp.Document entity attachment (used by EFF.SharedForm "附件" tab, etc.).
+     */
+    async uploadEntityDocument(input) {
+        if (!await this.login()) {
+            throw new Error('ECP credentials are required to upload documents.');
+        }
+        const resolvedPath = path.resolve(input.filePath);
+        if (!fs.existsSync(resolvedPath)) {
+            throw new Error(`File not found: ${resolvedPath}`);
+        }
+        const fileBuf = fs.readFileSync(resolvedPath);
+        const fileName = path.basename(resolvedPath);
+        const ext = path.extname(fileName).toLowerCase();
+        const mimeMap = {
+            '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            '.xls': 'application/vnd.ms-excel',
+            '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            '.doc': 'application/msword',
+            '.pdf': 'application/pdf',
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.txt': 'text/plain',
+            '.csv': 'text/csv',
+            '.zip': 'application/zip',
+        };
+        const mime = mimeMap[ext] || 'application/octet-stream';
+        const formData = new FormData();
+        formData.append('args', encodeURIComponent(JSON.stringify({
+            unitId: input.unitId,
+            entityId: input.entityId,
+            description: input.description || '',
+        })));
+        formData.append('file', new Blob([fileBuf], { type: mime }), fileName);
+        const url = `${this.options.baseUrl.replace(/\/$/, '')}/Ecp.Document.UploadEntityDocument.data`;
+        const headers = {};
+        if (this.sessionCookie)
+            headers.Cookie = this.sessionCookie;
+        const resp = await fetch(url, { method: 'POST', headers, body: formData });
+        const text = await resp.text();
+        if (!resp.ok) {
+            throw new Error(`ECP document upload failed (${resp.status}): ${text.slice(0, 300)}`);
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(text);
+        }
+        catch {
+            throw new Error(`ECP document upload returned invalid JSON: ${text.slice(0, 300)}`);
+        }
+        assertEcpSuccess('/Ecp.Document.UploadEntityDocument.data', parsed);
+        if (!parsed?.id) {
+            throw new Error(`ECP document upload returned no document id: ${text.slice(0, 300)}`);
+        }
+        return { id: String(parsed.id), fileName, size: fileBuf.byteLength };
+    }
+    /**
+     * Fetch current logged-in position user profile from EFF.SharedForm defaults / Qs.OnlineUser.
+     */
+    async getCurrentUserProfile() {
+        const userId = await this.getUserId();
+        try {
+            const html = String(await this.get('/EFF.SharedForm.Form.page?args=' + encodeURIComponent(JSON.stringify({
+                editId: '2dc697c9-53a2-475c-ae08-58ded873d34f',
+            }))));
+            const match = html.match(/var clientData = (\{[\s\S]*?\});/);
+            if (match) {
+                const cd = JSON.parse(match[1]);
+                const d = cd?.editJson?.data || {};
+                const userName = String(d.FFillPersonId$ || config.user.userName || '');
+                const dutyMatch = userName.match(/\(([^)]+)\)/);
+                return {
+                    userId: String(d.FFillPersonId || userId),
+                    userName,
+                    departmentId: String(d.FDepartmentId || config.user.departmentId || ''),
+                    departmentName: String(d.FDepartmentId$ || ''),
+                    duty: String(d.FDuty || (dutyMatch ? dutyMatch[1] : '')),
+                };
+            }
+        }
+        catch {
+            // Fallback to config / userId below
+        }
+        return {
+            userId,
+            userName: config.user.userName || '',
+            departmentId: config.user.departmentId || '',
+            departmentName: '',
+            duty: '',
+        };
     }
 }
 export const ecpClient = new EcpClient();
